@@ -8,7 +8,7 @@ A minimal computer-vision web app that classifies an uploaded image into one of 
 ## Features
 - Choose how to provide an image with a segmented control: **upload a file, paste a screenshot from the clipboard, or use the camera**
 - Wide two-column layout: input image on the left; Top-1 prediction, confidence level and Top-5 probability bars on the right
-- Fixed, more accurate configuration (no user options): **ResNet-50** with **10-view test-time augmentation**, CPU only
+- Fixed, more accurate configuration (no user options): **ResNet-18** with **10-view test-time augmentation**, CPU only
 - Preprocessing: Resize → crops → ToTensor → ImageNet Normalize; inference with `torch.no_grad()`, softmax, Top-5 as text, table and bar chart
 - Input fixes: EXIF rotation and transparent-background handling
 
