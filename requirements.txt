@@ -3,5 +3,6 @@
 torch
 torchvision
 streamlit>=1.40
+streamlit-paste-button
 pillow
 pandas
