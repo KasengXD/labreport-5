@@ -44,15 +44,10 @@ device = torch.device("cpu")
 # -----------------------------
 # 3. Model configuration (fixed)
 # -----------------------------
-# Each entry: (constructor, pretrained weights, resize size).
-# The app uses one fixed, more accurate configuration (no user-selectable options).
-# To use the lab baseline instead, change MODEL_NAME to "ResNet-18" and USE_TTA to False.
-MODEL_CONFIG = {
-    "ResNet-50": (models.resnet50, models.ResNet50_Weights.DEFAULT, 232),   # ~80.9% ImageNet Top-1
-    "ResNet-18": (models.resnet18, models.ResNet18_Weights.DEFAULT, 256),   # ~69.8% ImageNet Top-1
-}
-MODEL_NAME = "ResNet-50"
-USE_TTA = True      # average 10 views (4 corners + centre, each mirrored)
+# Pretrained ResNet-18 (ImageNet) is used. There are no user-selectable options.
+MODEL_NAME = "ResNet-18"
+RESIZE_SIZE = 256   # recommended resize for the ResNet-18 pretrained weights
+USE_TTA = True      # average 10 views (4 corners + centre, each mirrored); set False for a single centre crop
 USE_PAD = False     # set True to pad wide images to a square instead of centre-cropping
 
 INPUT_OPTIONS = {
@@ -80,13 +75,12 @@ def load_imagenet_labels():
 # 5. Utility: Load model
 # -----------------------------
 @st.cache_resource
-def load_model(model_name):
+def load_model():
     """
-    Load a ResNet pretrained on ImageNet, move it to CPU
+    Load ResNet-18 pretrained on ImageNet, move it to CPU
     and switch to evaluation mode (disables dropout / batch-norm updates).
     """
-    constructor, weights, _ = MODEL_CONFIG[model_name]
-    model = constructor(weights=weights)
+    model = models.resnet18(weights=models.ResNet18_Weights.DEFAULT)
     model = model.to(device)
     model.eval()
     return model
@@ -126,8 +120,7 @@ def confidence_level(p):
 # 7. Load labels and model
 # -----------------------------
 labels = load_imagenet_labels()
-model = load_model(MODEL_NAME)
-resize_size = MODEL_CONFIG[MODEL_NAME][2]
+model = load_model()
 
 # -----------------------------
 # 8. Define transforms
@@ -143,14 +136,14 @@ to_normalized_tensor = transforms.Compose([
 
 # Standard preprocessing: one centre crop
 preprocess = transforms.Compose([
-    transforms.Resize(resize_size),  # shorter side -> 256 px (232 px for ResNet-50)
+    transforms.Resize(RESIZE_SIZE),  # shorter side -> 256 px
     transforms.CenterCrop(224),      # 224 x 224 crop (ResNet input size)
     to_normalized_tensor
 ])
 
 # Test-time augmentation: 10 crops (4 corners + centre, each also mirrored)
 preprocess_tta = transforms.Compose([
-    transforms.Resize(resize_size),
+    transforms.Resize(RESIZE_SIZE),
     transforms.TenCrop(224),
     transforms.Lambda(lambda crops: torch.stack([to_normalized_tensor(c) for c in crops]))
 ])
@@ -276,7 +269,7 @@ if image is not None:
         st.markdown(
             f"""
             1. **Input** converted to RGB ({image.size[0]} x {image.size[1]} px).
-            2. **Preprocessing:** Resize({resize_size}) then {"10-crop" if USE_TTA else "CenterCrop"}(224), ToTensor, ImageNet Normalize.
+            2. **Preprocessing:** Resize({RESIZE_SIZE}) then {"10-crop" if USE_TTA else "CenterCrop"}(224), ToTensor, ImageNet Normalize.
             3. **Batch tensor** on CPU with shape `[{n_views}, 3, 224, 224]`.
             4. **{MODEL_NAME}** forward pass under `torch.no_grad()` gives logits of shape `[{n_views}, 1000]`.
             5. **Softmax** on every view, then the views are averaged into one probability vector (sum = 1).
