@@ -42,21 +42,18 @@ st.markdown(
 device = torch.device("cpu")
 
 # -----------------------------
-# 3. Model options
+# 3. Model configuration (fixed)
 # -----------------------------
-# Each entry: (constructor, pretrained weights, resize size, short description).
-# To make the lab baseline (ResNet-18) the default, set DEFAULT_MODEL to its name.
-MODEL_OPTIONS = {
-    "ResNet-50 (accurate)": (
-        models.resnet50, models.ResNet50_Weights.DEFAULT, 232,
-        "25.6 M parameters | ~4.1 GFLOPs | ~80.9% ImageNet Top-1"
-    ),
-    "ResNet-18 (fast, lab baseline)": (
-        models.resnet18, models.ResNet18_Weights.DEFAULT, 256,
-        "11.7 M parameters | ~1.8 GFLOPs | ~69.8% ImageNet Top-1"
-    ),
+# Each entry: (constructor, pretrained weights, resize size).
+# The app uses one fixed, more accurate configuration (no user-selectable options).
+# To use the lab baseline instead, change MODEL_NAME to "ResNet-18" and USE_TTA to False.
+MODEL_CONFIG = {
+    "ResNet-50": (models.resnet50, models.ResNet50_Weights.DEFAULT, 232),   # ~80.9% ImageNet Top-1
+    "ResNet-18": (models.resnet18, models.ResNet18_Weights.DEFAULT, 256),   # ~69.8% ImageNet Top-1
 }
-DEFAULT_MODEL = "ResNet-50 (accurate)"
+MODEL_NAME = "ResNet-50"
+USE_TTA = True      # average 10 views (4 corners + centre, each mirrored)
+USE_PAD = False     # set True to pad wide images to a square instead of centre-cropping
 
 INPUT_OPTIONS = {
     "upload": ":material/upload_file: Upload file",
@@ -88,7 +85,7 @@ def load_model(model_name):
     Load a ResNet pretrained on ImageNet, move it to CPU
     and switch to evaluation mode (disables dropout / batch-norm updates).
     """
-    constructor, weights, _, _ = MODEL_OPTIONS[model_name]
+    constructor, weights, _ = MODEL_CONFIG[model_name]
     model = constructor(weights=weights)
     model = model.to(device)
     model.eval()
@@ -126,37 +123,11 @@ def confidence_level(p):
     return "Low"
 
 # -----------------------------
-# 7. Sidebar: model and accuracy options
+# 7. Load labels and model
 # -----------------------------
-with st.sidebar:
-    st.header("⚙️ Model & accuracy")
-    model_name = st.radio(
-        "Model",
-        list(MODEL_OPTIONS.keys()),
-        index=list(MODEL_OPTIONS.keys()).index(DEFAULT_MODEL)
-    )
-    st.caption(MODEL_OPTIONS[model_name][3])
-
-    use_tta = st.toggle(
-        "Test-time augmentation (10 views)",
-        value=True,
-        help="Classifies 4 corner crops + the centre crop and their mirror images, "
-             "then averages the probabilities. About 10x slower but more reliable."
-    )
-    use_pad = st.toggle(
-        "Keep whole image (pad to square)",
-        value=False,
-        help="Useful for screenshots and wide photos: avoids cropping away the sides."
-    )
-    st.divider()
-    st.caption(
-        "Runs on **CPU only**. For the fastest result choose ResNet-18 and "
-        "turn test-time augmentation off."
-    )
-
 labels = load_imagenet_labels()
-model = load_model(model_name)
-resize_size = MODEL_OPTIONS[model_name][2]
+model = load_model(MODEL_NAME)
+resize_size = MODEL_CONFIG[MODEL_NAME][2]
 
 # -----------------------------
 # 8. Define transforms
@@ -189,8 +160,8 @@ preprocess_tta = transforms.Compose([
 # -----------------------------
 def classify(img):
     """Return (probabilities [1000], number of views, seconds taken)."""
-    model_input = pad_to_square(img) if use_pad else img
-    if use_tta:
+    model_input = pad_to_square(img) if USE_PAD else img
+    if USE_TTA:
         input_batch = preprocess_tta(model_input).to(device)             # shape: [10, 3, 224, 224]
     else:
         input_batch = preprocess(model_input).unsqueeze(0).to(device)    # shape: [1, 3, 224, 224]
@@ -210,7 +181,7 @@ st.markdown(
     f"""
     <div class="hero">
         <div class="hero-title">🖼️ Image Classification Web App</div>
-        <div class="hero-sub">PyTorch <b>{model_name.split(' (')[0]}</b> pretrained on ImageNet
+        <div class="hero-sub">PyTorch <b>{MODEL_NAME}</b> pretrained on ImageNet
         + Streamlit | 1,000 classes | CPU only</div>
     </div>
     """,
@@ -305,9 +276,9 @@ if image is not None:
         st.markdown(
             f"""
             1. **Input** converted to RGB ({image.size[0]} x {image.size[1]} px).
-            2. **Preprocessing:** Resize({resize_size}) then {"10-crop" if use_tta else "CenterCrop"}(224), ToTensor, ImageNet Normalize.
+            2. **Preprocessing:** Resize({resize_size}) then {"10-crop" if USE_TTA else "CenterCrop"}(224), ToTensor, ImageNet Normalize.
             3. **Batch tensor** on CPU with shape `[{n_views}, 3, 224, 224]`.
-            4. **{model_name.split(' (')[0]}** forward pass under `torch.no_grad()` gives logits of shape `[{n_views}, 1000]`.
+            4. **{MODEL_NAME}** forward pass under `torch.no_grad()` gives logits of shape `[{n_views}, 1000]`.
             5. **Softmax** on every view, then the views are averaged into one probability vector (sum = 1).
             6. **Top-5** classes are selected with `torch.topk` and shown above.
 
